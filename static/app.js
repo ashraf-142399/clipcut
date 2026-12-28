@@ -1,10 +1,251 @@
-const $=id=>document.getElementById(id);let uploaded=null,duration=0;
-function seconds(v){v=v.trim();if(/^\d+(\.\d+)?$/.test(v))return Number(v);let p=v.split(":");if(p.length!==3||p.some(x=>x.trim()===""||!Number.isFinite(Number(x))))throw Error("Use HH:MM:SS or seconds.");let [h,m,s]=p.map(Number);if(m>=60||s>=60)throw Error("Minutes and seconds must be below 60.");return h*3600+m*60+s}
-function stamp(n){n=Math.max(0,n);let h=Math.floor(n/3600),m=Math.floor(n%3600/60),s=Math.floor(n%60);return [h,m,s].map(x=>String(x).padStart(2,"0")).join(":")}
-function youtubeId(url){try{let u=new URL(url),host=u.hostname.replace(/^www\./,"");if(host==="youtu.be")return u.pathname.slice(1);if(["youtube.com","m.youtube.com","music.youtube.com"].includes(host)){if(u.pathname==="/watch")return u.searchParams.get("v");let m=u.pathname.match(/^\/(embed|shorts)\/([^/?]+)/);return m?m[2]:null}}catch{}return null}
-$("previewBtn").onclick=()=>{let id=youtubeId($("yturl").value);if(!id){$("error").textContent="That doesn't look like a valid YouTube video URL.";return} $("error").textContent="";$("ytPreview").classList.remove("hidden");$("ytPreview").innerHTML=`<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}" title="YouTube preview" allowfullscreen></iframe>`};
-$("file").onchange=()=>{$("fileLabel").textContent=$("file").files[0]?.name||"Or choose a video file from your device"};
-$("uploadBtn").onclick=async()=>{let f=$("file").files[0];if(!f){$("error").textContent="Choose a video file first.";return}$("error").textContent="";$("uploadBtn").disabled=true;$("uploadBtn").textContent="Uploading…";try{let fd=new FormData();fd.append("video",f);let r=await fetch("/api/upload",{method:"POST",body:fd}),d=await r.json();if(!r.ok)throw Error(d.error||"Upload failed.");uploaded=d.file_id;duration=d.duration;$("videoInfo").classList.remove("hidden");$("videoInfo").textContent=`Loaded: ${d.filename} · Duration: ${stamp(duration)}`;$("trimBtn").disabled=false;for(let id of ["startRange","endRange"]){$(id).max=duration} $("startRange").value=0;$("endRange").value=Math.min(10,duration);$("start").value="00:00:00";$("end").value=stamp(Math.min(10,duration));}catch(e){$("error").textContent=e.message}finally{$("uploadBtn").disabled=false;$("uploadBtn").textContent="Upload video"}};
-$("startRange").oninput=()=>{$("start").value=stamp(Number($("startRange").value))};$("endRange").oninput=()=>{$("end").value=stamp(Number($("endRange").value))};
-$("start").onchange=()=>{try{$("startRange").value=seconds($("start").value)}catch{}};$("end").onchange=()=>{try{$("endRange").value=seconds($("end").value)}catch{}};
-$("trimBtn").onclick=async()=>{try{if(!uploaded)throw Error("Upload a video file first.");let a=seconds($("start").value),b=seconds($("end").value);if(a<0||b<=a||b>duration)throw Error(`Choose times where 0 ≤ start < end ≤ ${stamp(duration)}.`);$("error").textContent="";$("result").innerHTML="";$("progressWrap").classList.remove("hidden");$("progress").style.width="0%";$("status").textContent="Starting FFmpeg…";$("trimBtn").disabled=true;let r=await fetch("/api/trim",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({file_id:uploaded,start:$("start").value,end:$("end").value})}),d=await r.json();if(!r.ok)throw Error(d.error||"Could not start trimming.");let done=false;while(!done){await new Promise(res=>setTimeout(res,700));let q=await fetch("/api/status/"+d.job_id),s=await q.json();if(!q.ok)throw Error(s.error||"Could not read job status.");$("progress").style.width=(s.progress||0)+"%";$("status").textContent=s.status==="processing"?`Processing… ${s.progress||0}%`:s.status==="queued"?"Waiting for FFmpeg…":s.status==="done"?"Finished!":"Processing";if(s.status==="error")throw Error(s.error);if(s.status==="done"){done=true;$("result").innerHTML=`<a href="${s.download_url}">⬇ Download trimmed MP4</a>`}}}catch(e){$("error").textContent=e.message}finally{$("trimBtn").disabled=!uploaded}};
+const $ = id => document.getElementById(id);
+
+let uploaded = null;
+let duration = 0;
+
+function seconds(value) {
+    value = value.trim();
+
+    if (/^\d+(\.\d+)?$/.test(value)) {
+        return Number(value);
+    }
+
+    const parts = value.split(":");
+
+    if (
+        parts.length !== 3 ||
+        parts.some(x => x.trim() === "" || !Number.isFinite(Number(x)))
+    ) {
+        throw Error("Use HH:MM:SS or seconds.");
+    }
+
+    const [h, m, s] = parts.map(Number);
+
+    if (m >= 60 || s >= 60) {
+        throw Error("Minutes and seconds must be below 60.");
+    }
+
+    return h * 3600 + m * 60 + s;
+}
+
+function stamp(n) {
+    n = Math.max(0, n);
+
+    const h = Math.floor(n / 3600);
+    const m = Math.floor(n % 3600 / 60);
+    const s = Math.floor(n % 60);
+
+    return [h, m, s]
+        .map(x => String(x).padStart(2, "0"))
+        .join(":");
+}
+
+function youtubeId(url) {
+    try {
+        const u = new URL(url);
+        const host = u.hostname.replace(/^www\./, "");
+
+        if (host === "youtu.be") {
+            return u.pathname.slice(1);
+        }
+
+        if (["youtube.com", "m.youtube.com"].includes(host)) {
+            if (u.pathname === "/watch") {
+                return u.searchParams.get("v");
+            }
+
+            const match = u.pathname.match(/^\/(embed|shorts)\/([^/?]+)/);
+
+            return match ? match[2] : null;
+        }
+    } catch {}
+
+    return null;
+}
+
+function setVideo(fileId, videoDuration, filename) {
+    uploaded = fileId;
+    duration = videoDuration;
+
+    $("videoInfo").classList.remove("hidden");
+    $("videoInfo").textContent =
+        `Loaded: ${filename} · Duration: ${stamp(duration)}`;
+
+    $("trimBtn").disabled = false;
+
+    $("startRange").max = duration;
+    $("endRange").max = duration;
+
+    $("startRange").value = 0;
+    $("endRange").value = Math.min(10, duration);
+
+    $("start").value = "00:00:00";
+    $("end").value = stamp(Math.min(10, duration));
+}
+
+$("previewBtn").onclick = () => {
+    const id = youtubeId($("yturl").value);
+
+    if (!id) {
+        $("error").textContent = "Enter a valid YouTube URL.";
+        return;
+    }
+
+    $("error").textContent = "";
+    $("ytPreview").classList.remove("hidden");
+
+    $("ytPreview").innerHTML = `
+        <iframe
+            src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}"
+            title="YouTube preview"
+            allowfullscreen>
+        </iframe>
+    `;
+};
+
+$("file").onchange = () => {
+    $("fileLabel").textContent =
+        $("file").files[0]?.name ||
+        "Or choose a video file from your device";
+};
+
+$("uploadBtn").onclick = async () => {
+    const file = $("file").files[0];
+
+    if (!file) {
+        $("error").textContent = "Choose a video file first.";
+        return;
+    }
+
+    $("error").textContent = "";
+    $("uploadBtn").disabled = true;
+    $("uploadBtn").textContent = "Uploading…";
+
+    try {
+        const formData = new FormData();
+        formData.append("video", file);
+
+        const response = await fetch("/api/upload", {
+            method: "POST",
+            body: formData
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw Error(data.error || "Upload failed.");
+        }
+
+        setVideo(data.file_id, data.duration, data.filename);
+
+    } catch (error) {
+        $("error").textContent = error.message;
+    } finally {
+        $("uploadBtn").disabled = false;
+        $("uploadBtn").textContent = "Upload video";
+    }
+};
+
+$("startRange").oninput = () => {
+    $("start").value = stamp(Number($("startRange").value));
+};
+
+$("endRange").oninput = () => {
+    $("end").value = stamp(Number($("endRange").value));
+};
+
+$("start").onchange = () => {
+    try {
+        $("startRange").value = seconds($("start").value);
+    } catch {}
+};
+
+$("end").onchange = () => {
+    try {
+        $("endRange").value = seconds($("end").value);
+    } catch {}
+};
+
+$("trimBtn").onclick = async () => {
+    try {
+        if (!uploaded) {
+            throw Error("Upload a video file first.");
+        }
+
+        const start = seconds($("start").value);
+        const end = seconds($("end").value);
+
+        if (start < 0 || end <= start || end > duration) {
+            throw Error("Choose valid start and end times.");
+        }
+
+        $("error").textContent = "";
+        $("result").innerHTML = "";
+        $("progressWrap").classList.remove("hidden");
+        $("progress").style.width = "0%";
+
+        $("status").textContent = "Starting FFmpeg…";
+        $("trimBtn").disabled = true;
+
+        const response = await fetch("/api/trim", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                file_id: uploaded,
+                start: $("start").value,
+                end: $("end").value
+            })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw Error(data.error || "Could not start trimming.");
+        }
+
+        let done = false;
+
+        while (!done) {
+            await new Promise(resolve => setTimeout(resolve, 700));
+
+            const result = await fetch("/api/status/" + data.job_id);
+            const status = await result.json();
+
+            if (!result.ok) {
+                throw Error(status.error || "Could not read job status.");
+            }
+
+            $("progress").style.width =
+                (status.progress || 0) + "%";
+
+            $("status").textContent =
+                status.status === "processing"
+                    ? `Processing… ${status.progress || 0}%`
+                    : status.status === "queued"
+                    ? "Waiting for FFmpeg…"
+                    : status.status === "done"
+                    ? "Finished!"
+                    : "Processing";
+
+            if (status.status === "error") {
+                throw Error(status.error);
+            }
+
+            if (status.status === "done") {
+                done = true;
+
+                const link = document.createElement("a");
+                link.href = status.download_url;
+                link.textContent = "⬇ Download trimmed MP4";
+                $("result").appendChild(link);
+            }
+        }
+
+    } catch (error) {
+        $("error").textContent = error.message;
+    } finally {
+        $("trimBtn").disabled = !uploaded;
+    }
+};

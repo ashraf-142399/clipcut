@@ -18,6 +18,8 @@ app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 jobs = {}
 
+MAX_URL_VIDEO_SIZE = 500 * 1024 * 1024  # 500 MB
+
 def ffmpeg_path():
     return "ffmpeg"
 
@@ -134,3 +136,7 @@ def download(job_id):
 
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=5000, debug=False)
+import ipaddress
+import socket
+from urllib.parse import urlparse
+import requests

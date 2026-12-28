@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ClipCut — Video Trimmer</title><link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main class="shell">
+<header><div class="logo">✂</div><div><h1>ClipCut</h1><p>Trim the moment. Keep the quality.</p></div></header>
+<section class="panel">
+<h2>1. Add a video</h2>
+<p class="muted">Paste a YouTube link to preview the video, or upload a video file you own or are authorized to edit.</p>
+<div class="urlrow"><input id="yturl" placeholder="Paste YouTube URL (preview only)"><button id="previewBtn" class="secondary">Preview</button></div>
+<div id="ytPreview" class="ytpreview hidden"></div>
+<div class="uploadbox"><input type="file" id="file" accept="video/*"><span id="fileLabel">Or choose a video file from your device</span><button id="uploadBtn">Upload video</button></div>
+<div id="videoInfo" class="info hidden"></div>
+</section>
+<section class="panel">
+<h2>2. Choose your clip</h2>
+<div class="times">
+<label>Start time <input id="start" value="00:00:00" placeholder="HH:MM:SS"></label>
+<label>End time <input id="end" value="00:00:10" placeholder="HH:MM:SS"></label>
+</div>
+<div class="timeline">
+<div class="rangeLabels"><span>Start</span><span>End</span></div>
+<div class="sliders"><input id="startRange" type="range" min="0" max="100" value="0" step=".1"><input id="endRange" type="range" min="0" max="100" value="10" step=".1"></div>
+<p class="muted small">Timeline controls become active after uploading a video.</p>
+</div>
+<button id="trimBtn" class="primary" disabled>✂ Trim &amp; Download MP4</button>
+<div id="progressWrap" class="hidden"><div class="progressline"><div id="progress"></div></div><p id="status" class="muted">Preparing…</p></div>
+<div id="result"></div><div id="error" class="error" role="alert"></div>
+</section>
+<footer>ClipCut processes your uploaded video locally on this computer. YouTube links are used only for an embedded preview; this app does not download videos from YouTube.</footer>
+</main><script src="/static/app.js"></script>
+</body></html>

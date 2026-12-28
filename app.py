@@ -5,6 +5,10 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+import ipaddress
+import socket
+import requests
+from urllib.parse import urlparse
 from flask import Flask, render_template, request, jsonify, send_file, abort
 from werkzeug.utils import secure_filename
 
@@ -89,6 +93,73 @@ def upload():
         return jsonify(error=f"Could not read this video. Check FFmpeg/FFprobe. {exc}"), 400
     return jsonify(file_id=name, duration=duration, filename=secure_filename(f.filename))
 
+@app.post("/api/import-url")
+def import_url():
+    data = request.get_json(silent=True) or {}
+    url = (data.get("url") or "").strip()
+
+    try:
+        parsed = urlparse(url)
+
+        if parsed.scheme != "https" or not parsed.hostname:
+            return jsonify(error="Use a valid HTTPS direct video URL."), 400
+
+        if parsed.username or parsed.password:
+            return jsonify(error="Unsupported URL."), 400
+
+        addresses = socket.getaddrinfo(
+            parsed.hostname, 443, type=socket.SOCK_STREAM
+        )
+
+        for address in addresses:
+            if not ipaddress.ip_address(address[4][0]).is_global:
+                return jsonify(error="Host not allowed."), 400
+
+        with requests.get(
+            url, stream=True, timeout=(10, 60),
+            allow_redirects=False
+        ) as response:
+
+            if response.status_code != 200:
+                return jsonify(error="Could not access video URL."), 400
+
+            content_type = response.headers.get("Content-Type", "").lower()
+            if not content_type.startswith("video/"):
+                return jsonify(error="URL must point directly to a video file."), 400
+
+            length = response.headers.get("Content-Length")
+            if length and int(length) > MAX_URL_VIDEO_SIZE:
+                return jsonify(error="Video exceeds 500 MB."), 413
+
+            name = f"{uuid.uuid4().hex}.mp4"
+            path = UPLOAD_DIR / name
+            total = 0
+
+            try:
+                with open(path, "wb") as output:
+                    for chunk in response.iter_content(1024 * 1024):
+                        if not chunk:
+                            continue
+                        total += len(chunk)
+                        if total > MAX_URL_VIDEO_SIZE:
+                            raise ValueError("Video exceeds 500 MB.")
+                        output.write(chunk)
+
+                duration = probe_duration(path)
+
+            except Exception:
+                path.unlink(missing_ok=True)
+                raise
+
+        return jsonify(
+            file_id=name,
+            duration=duration,
+            filename="Imported video"
+        )
+
+    except Exception as exc:
+        return jsonify(error=f"Import failed: {exc}"), 400
+        
 @app.post("/api/trim")
 def trim():
     data = request.get_json(silent=True) or {}
